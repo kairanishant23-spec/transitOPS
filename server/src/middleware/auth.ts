@@ -1,8 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyToken } from "../utils/jwt";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "../utils/prisma";
 
 // Extend Express Request to include user
 declare global {
@@ -26,7 +24,11 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   }
 
   try {
-    const token = authHeader.split(" ")[1];
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
     const decoded = verifyToken(token);
     const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
     if (!user) {
@@ -37,7 +39,6 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     next();
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
-    return;
   }
 }
 

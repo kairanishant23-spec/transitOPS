@@ -26,7 +26,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.475.0/dist/umd/lucide.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -67,27 +67,27 @@
           </div>
           <div>
             <label class="mb-1 block text-xs font-semibold text-slate-500"
-              >Role</label
+              >Password</label
+            ><input
+              id="loginPassword"
+              type="password"
+              placeholder="Enter password (leave blank for offline demo)"
+              class="field"
+            />
+          </div>
+          <div id="demoRoleWrap">
+            <label class="mb-1 block text-xs font-semibold text-slate-500"
+              >Offline Demo Role
+              <span class="font-normal text-slate-400"
+                >(used only when offline demo is active)</span
+              ></label
             ><select id="loginRole" class="field">
+              <option>Admin</option>
               <option>Fleet Manager</option>
               <option>Driver</option>
               <option>Safety Officer</option>
               <option>Financial Analyst</option>
-              <option>Admin</option>
             </select>
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-semibold text-slate-500"
-              >Password
-              <span class="font-normal text-slate-400"
-                >(not required for test case)</span
-              ></label
-            ><input
-              id="loginPassword"
-              type="password"
-              placeholder="Optional for test case"
-              class="field"
-            />
           </div>
           <p
             id="loginMessage"
@@ -100,14 +100,21 @@
           >
             <i data-lucide="log-in" class="h-4 w-4"></i> Sign In
           </button>
+          <button
+            id="demoLoginBtn"
+            type="button"
+            class="btn-secondary w-full justify-center"
+          >
+            Continue in Offline Demo Mode
+          </button>
         </form>
       </div>
     </section>
 
-    <div id="appShell" class="hidden flex min-h-screen">
+    <div id="appShell" class="hidden min-h-screen">
       <aside
         id="sidebar"
-        class="fixed lg:static z-40 flex h-screen w-64 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950"
+        class="fixed lg:sticky lg:top-0 z-40 flex h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950"
       >
         <div
           class="flex items-center gap-3 border-b border-slate-200 px-6 py-5 dark:border-slate-800"
@@ -174,7 +181,7 @@
           </button>
         </nav>
         <div class="border-t border-slate-200 p-4 dark:border-slate-800">
-          <div class="flex items-center gap-2 text-xs text-slate-500">
+          <div id="connectionStatus" class="flex items-center gap-2 text-xs text-slate-500">
             <span class="pulse-dot h-2 w-2 rounded-full bg-green-500"></span>All
             systems operational
           </div>
@@ -361,6 +368,7 @@
                       <th>Safety Score</th>
                       <th>Status</th>
                       <th>Current Trip</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody id="driversTableBody"></tbody>
@@ -375,7 +383,7 @@
               <p>Create, assign, and manage fleet trips.</p>
             </div>
             <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-              <div class="panel p-6 lg:col-span-2">
+              <div id="dispatchCreatePanel" class="panel p-6 lg:col-span-2">
                 <h3 class="mb-5 font-semibold">Create New Trip</h3>
                 <form
                   id="dispatchForm"
@@ -407,6 +415,7 @@
                     >Cargo Weight (kg)<input
                       id="dispatch-weight"
                       type="number"
+                      min="0"
                       step="any"
                       required
                       class="field mt-1" /></label
@@ -438,7 +447,7 @@
                   </div>
                 </form>
               </div>
-              <div class="panel p-6">
+              <div class="panel p-6" id="activeDispatchesPanel">
                 <h3 class="mb-4 font-semibold">Active Dispatches</h3>
                 <ul id="activeTripsList" class="space-y-3"></ul>
               </div>
@@ -448,7 +457,7 @@
           <section id="view-maintenance" class="view">
             <div class="page-head">
               <h2>Maintenance</h2>
-              <p>Track active and completed vehicle maintenance.</p>
+              <p>Track open and closed vehicle maintenance.</p>
             </div>
             <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <div class="panel p-6">
@@ -462,19 +471,22 @@
                   ><input
                     id="maintenance-description"
                     required
+                    minlength="3"
                     placeholder="Service description"
                     class="field"
                   /><input
                     id="maintenance-cost"
                     type="number"
                     min="0"
+                    step="0.01"
                     required
                     placeholder="Cost (INR)"
                     class="field"
                   /><select id="maintenance-status" class="field">
-                    <option>Active</option>
-                    <option>Closed</option></select
-                  ><button class="btn-primary w-full justify-center">
+                    <option value="Open">Open</option>
+                    <option value="Closed">Closed</option></select
+                  ><p id="maintenanceError" class="text-sm text-rose-600"></p>
+                  <button class="btn-primary w-full justify-center">
                     Save Maintenance
                   </button>
                 </form>
@@ -490,6 +502,7 @@
                         <th>Cost</th>
                         <th>Status</th>
                         <th>Date</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody id="maintenanceTableBody"></tbody>
@@ -510,9 +523,11 @@
                 <form id="expenseForm" class="space-y-4">
                   <select id="expense-vehicle" required class="field"></select
                   ><select id="expense-type" required class="field">
-                    <option>Fuel</option>
-                    <option>Toll</option>
-                    <option>Maintenance</option></select
+                    <option value="Fuel">Fuel</option>
+                    <option value="Toll">Toll</option>
+                    <option value="Maintenance">Maintenance</option>
+                    <option value="Insurance">Insurance</option>
+                    <option value="Other">Other</option></select
                   ><input
                     id="expense-amount"
                     type="number"
@@ -533,7 +548,8 @@
                     type="date"
                     required
                     class="field"
-                  /><button class="btn-primary w-full justify-center">
+                  /><p id="expenseError" class="text-sm text-rose-600"></p>
+                  <button class="btn-primary w-full justify-center">
                     <i data-lucide="plus"></i> Log Expense
                   </button>
                 </form>
@@ -617,11 +633,11 @@
                 </div>
                 <form id="settingsProfileForm" class="space-y-4">
                   <label
-                    >Display name<input id="s-name" class="field mt-1"
+                    >Display name<input id="s-name" required class="field mt-1"
                   /></label>
                   <p id="s-name-note" class="help"></p>
                   <label
-                    >Email<input id="s-email" type="email" class="field mt-1"
+                    >Email<input id="s-email" type="email" required class="field mt-1"
                   /></label>
                   <p id="s-email-note" class="help"></p>
                   <label
@@ -685,6 +701,7 @@
                     >INR to selected currency<input
                       id="conv-inr"
                       type="number"
+                      min="0"
                       class="field mt-1" /><span
                       id="conv-inr-result"
                       class="conversion-result"
@@ -693,6 +710,7 @@
                     >USD to INR<input
                       id="conv-usd"
                       type="number"
+                      min="0"
                       class="field mt-1" /><span
                       id="conv-usd-result"
                       class="conversion-result"
@@ -701,6 +719,7 @@
                     >EUR to INR<input
                       id="conv-eur"
                       type="number"
+                      min="0"
                       class="field mt-1" /><span
                       id="conv-eur-result"
                       class="conversion-result"
@@ -709,6 +728,7 @@
                     >GBP to INR<input
                       id="conv-gbp"
                       type="number"
+                      min="0"
                       class="field mt-1" /><span
                       id="conv-gbp-result"
                       class="conversion-result"
@@ -717,6 +737,7 @@
                     >Kilometres to miles<input
                       id="conv-km"
                       type="number"
+                      min="0"
                       class="field mt-1" /><span
                       id="conv-km-result"
                       class="conversion-result"
@@ -725,6 +746,7 @@
                     >Miles to kilometres<input
                       id="conv-mi"
                       type="number"
+                      min="0"
                       class="field mt-1" /><span
                       id="conv-mi-result"
                       class="conversion-result"
@@ -765,13 +787,24 @@
             class="field"
           /><input
             id="v-type"
+            list="vehicleTypeOptions"
             required
-            placeholder="Type"
+            placeholder="Type (e.g. Van, Truck, Trailer)"
             class="field"
-          /><input
+          /><datalist id="vehicleTypeOptions">
+            <option value="Van"></option>
+            <option value="Truck"></option>
+            <option value="Trailer"></option>
+            <option value="Mini Truck"></option>
+            <option value="Light Truck"></option>
+            <option value="Heavy Truck"></option>
+            <option value="Pickup"></option>
+            <option value="Prime Mover"></option>
+          </datalist><input
             id="v-capacity"
             type="number"
             min="0"
+            step="any"
             required
             placeholder="Capacity (kg)"
             class="field"
@@ -779,6 +812,7 @@
             id="v-odometer"
             type="number"
             min="0"
+            step="any"
             required
             placeholder="Odometer (km)"
             class="field"
@@ -786,6 +820,7 @@
             id="v-acquisition"
             type="number"
             min="0"
+            step="any"
             required
             placeholder="Acquisition cost (INR)"
             class="field"
@@ -795,10 +830,9 @@
             placeholder="Region"
             class="field"
           /><select id="v-status" class="field">
-            <option>Available</option>
-            <option>On Trip</option>
-            <option>In Shop</option>
-            <option>Retired</option>
+            <option value="Available">Available</option>
+            <option value="In Shop">In Shop</option>
+            <option value="Retired">Retired</option>
           </select>
           <p id="vehicleFormError" class="text-sm text-rose-600"></p>
         </div>
@@ -808,6 +842,7 @@
         </div>
       </form>
     </dialog>
+
     <dialog id="driverModal" class="modal">
       <form method="dialog" id="driverForm" class="p-6">
         <div class="modal-head">
@@ -820,11 +855,13 @@
           <input
             id="d-name"
             required
+            minlength="2"
             placeholder="Full name"
             class="field"
           /><input
             id="d-license"
             required
+            minlength="2"
             placeholder="License number"
             class="field"
           /><input
@@ -843,14 +880,14 @@
             min="0"
             max="100"
             required
-            placeholder="Safety score"
+            placeholder="Safety score (0-100)"
             class="field"
           /><select id="d-status" class="field">
-            <option>Available</option>
-            <option>On Trip</option>
-            <option>Off Duty</option>
-            <option>Suspended</option>
+            <option value="Available">Available</option>
+            <option value="Off Duty">Off Duty</option>
+            <option value="Suspended">Suspended</option>
           </select>
+          <p id="driverFormError" class="text-sm text-rose-600"></p>
         </div>
         <div class="modal-actions">
           <button type="button" data-close class="btn-secondary">Cancel</button
@@ -858,6 +895,55 @@
         </div>
       </form>
     </dialog>
+
+    <dialog id="completeTripModal" class="modal">
+      <form method="dialog" id="completeTripForm" class="p-6">
+        <div class="modal-head">
+          <h3>Complete Trip</h3>
+          <button type="button" data-close class="icon-btn">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <input id="ct-trip-id" type="hidden" />
+        <p id="ct-summary" class="mb-3 text-xs text-slate-500"></p>
+        <div class="space-y-3">
+          <label
+            >End Odometer (km)<input
+              id="ct-end-odometer"
+              type="number"
+              min="0"
+              step="any"
+              required
+              class="field mt-1"
+          /></label>
+          <label
+            >Fuel Consumed (litres)<input
+              id="ct-fuel"
+              type="number"
+              min="0"
+              step="0.01"
+              value="0"
+              required
+              class="field mt-1"
+          /></label>
+          <label
+            >Final Revenue (INR)<input
+              id="ct-revenue"
+              type="number"
+              min="0"
+              step="0.01"
+              required
+              class="field mt-1"
+          /></label>
+          <p id="completeTripError" class="text-sm text-rose-600"></p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" data-close class="btn-secondary">Cancel</button
+          ><button type="submit" class="btn-primary">Complete Trip</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="profileModal" class="modal">
       <form method="dialog" id="profileForm" class="p-6">
         <div class="modal-head">

@@ -1,16 +1,17 @@
 import { Router, Request, Response } from "express";
-import { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { authenticate, authorize } from "../middleware/auth";
+import { prisma } from "../utils/prisma";
+import { dateStringSchema, getParamId, HttpError } from "../utils/validation";
 
-const prisma = new PrismaClient();
 const router = Router();
 
 const maintenanceSchema = z.object({
-  vehicleId: z.string(),
-  description: z.string().min(3),
+  vehicleId: z.string().trim().min(1),
+  description: z.string().trim().min(3),
   cost: z.number().min(0).default(0),
-  date: z.string().transform((s) => new Date(s)).optional(),
+  status: z.enum(["Open", "Closed"]).default("Open"),
+  date: dateStringSchema.optional(),
 });
 
 // GET /api/maintenance
@@ -27,55 +28,115 @@ router.get("/", authenticate, async (_req: Request, res: Response) => {
 });
 
 // POST /api/maintenance
-router.post("/", authenticate, authorize("Fleet Manager", "Safety Officer"), async (req: Request, res: Response) => {
-  try {
-    const body = maintenanceSchema.parse(req.body);
+router.post(
+  "/",
+  authenticate,
+  authorize("Admin", "Fleet Manager", "Safety Officer"),
+  async (req: Request, res: Response) => {
+    try {
+      const body = maintenanceSchema.parse(req.body);
+      const recordDate = body.date ?? new Date();
 
-    const vehicle = await prisma.vehicle.findUnique({ where: { id: body.vehicleId } });
-    if (!vehicle) { res.status(404).json({ error: "Vehicle not found" }); return; }
+      const log = await prisma.$transaction(async (tx) => {
+        const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId } });
+        if (!vehicle) throw new HttpError(404, "Vehicle not found");
 
-    const [log] = await prisma.$transaction([
-      prisma.maintenanceLog.create({ data: { ...body, status: "Open" } }),
-      prisma.vehicle.update({ where: { id: body.vehicleId }, data: { status: "In Shop" } }),
-      prisma.expense.create({
-        data: { vehicleId: body.vehicleId, category: "Maintenance", amount: body.cost },
-      }),
-    ]);
+        if (body.status === "Open") {
+          if (vehicle.status === "On Trip") {
+            throw new HttpError(400, "Cannot put a vehicle currently On Trip into maintenance");
+          }
+          if (vehicle.status === "Retired") {
+            throw new HttpError(400, "Cannot open maintenance on a Retired vehicle");
+          }
+        }
 
-    res.status(201).json(log);
-  } catch (err: any) {
-    if (err instanceof z.ZodError) {
-      res.status(400).json({ error: "Validation failed", details: err.errors });
-      return;
+        const createdLog = await tx.maintenanceLog.create({
+          data: {
+            vehicleId: body.vehicleId,
+            description: body.description,
+            cost: body.cost,
+            status: body.status,
+            date: recordDate,
+          },
+        });
+
+        if (body.status === "Open") {
+          await tx.vehicle.update({
+            where: { id: body.vehicleId },
+            data: { status: "In Shop" },
+          });
+        }
+
+        await tx.expense.create({
+          data: {
+            vehicleId: body.vehicleId,
+            category: "Maintenance",
+            amount: body.cost,
+            date: recordDate,
+          },
+        });
+
+        return createdLog;
+      });
+
+      res.status(201).json(log);
+    } catch (err: unknown) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Validation failed", details: err.errors });
+        return;
+      }
+      res.status(500).json({ error: "Failed to create maintenance log" });
     }
-    res.status(500).json({ error: "Failed to create maintenance log" });
-  }
-});
+  },
+);
 
 // PUT /api/maintenance/:id/close
-router.put("/:id/close", authenticate, authorize("Fleet Manager", "Safety Officer"), async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const log = await prisma.maintenanceLog.findUnique({ where: { id } });
-    if (!log) { res.status(404).json({ error: "Maintenance log not found" }); return; }
-    if (log.status === "Closed") {
-      res.status(400).json({ error: "Already closed" });
-      return;
+router.put(
+  "/:id/close",
+  authenticate,
+  authorize("Admin", "Fleet Manager", "Safety Officer"),
+  async (req: Request, res: Response) => {
+    try {
+      const id = getParamId(req.params.id);
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const log = await tx.maintenanceLog.findUnique({ where: { id } });
+        if (!log) throw new HttpError(404, "Maintenance log not found");
+        if (log.status === "Closed") throw new HttpError(400, "Already closed");
+
+        const closedLog = await tx.maintenanceLog.update({
+          where: { id },
+          data: { status: "Closed" },
+        });
+
+        const remainingOpen = await tx.maintenanceLog.count({
+          where: { vehicleId: log.vehicleId, status: "Open" },
+        });
+
+        const vehicle = await tx.vehicle.findUnique({ where: { id: log.vehicleId } });
+        if (vehicle && vehicle.status === "In Shop" && remainingOpen === 0) {
+          await tx.vehicle.update({
+            where: { id: log.vehicleId },
+            data: { status: "Available" },
+          });
+        }
+
+        return closedLog;
+      });
+
+      res.json(updated);
+    } catch (err: unknown) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: "Failed to close maintenance log" });
     }
-
-    // Check if vehicle should remain retired
-    const vehicle = await prisma.vehicle.findUnique({ where: { id: log.vehicleId } });
-    const newStatus = vehicle?.status === "Retired" ? "Retired" : "Available";
-
-    const [updated] = await prisma.$transaction([
-      prisma.maintenanceLog.update({ where: { id }, data: { status: "Closed" } }),
-      prisma.vehicle.update({ where: { id: log.vehicleId }, data: { status: newStatus } }),
-    ]);
-
-    res.json(updated);
-  } catch {
-    res.status(500).json({ error: "Failed to close maintenance log" });
-  }
-});
+  },
+);
 
 export default router;

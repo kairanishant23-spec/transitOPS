@@ -1,10 +1,10 @@
 services:
-  # 1. Host the Vanilla Frontend as a Static Site
+  # 1. Host the Vanilla Frontend as a Static Site (publish only frontend assets)
   - type: web
     name: transitops-frontend
-    env: static
-    buildCommand: ""
-    staticPublishPath: ./
+    runtime: static
+    buildCommand: "mkdir -p public && cp index.html styles.css app.js public/"
+    staticPublishPath: ./public
     routes:
       - type: rewrite
         source: /*
@@ -13,10 +13,10 @@ services:
   # 2. Host the Node.js / Prisma Backend as a Web Service
   - type: web
     name: transitops-api
-    env: node
+    runtime: node
     rootDir: server
-    buildCommand: "npm install && npx prisma generate && npx prisma db push"
-    startCommand: "npx tsx src/index.ts"
+    buildCommand: "npm install --include=dev && npx prisma generate && npx prisma db push && npm run build"
+    startCommand: "npm start"
     envVars:
       - key: NODE_ENV
         value: production
@@ -24,3 +24,5 @@ services:
         value: 10000
       - key: JWT_SECRET
         generateValue: true
+      - key: CORS_ORIGIN
+        sync: false

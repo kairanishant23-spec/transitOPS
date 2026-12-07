@@ -13,7 +13,7 @@ model User {
   name         String
   email        String   @unique
   passwordHash String   @map("password_hash")
-  role         String   @default("Driver") // Fleet Manager | Driver | Safety Officer | Financial Analyst
+  role         String   @default("Driver") // Admin | Fleet Manager | Driver | Safety Officer | Financial Analyst
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
