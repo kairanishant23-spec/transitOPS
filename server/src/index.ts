@@ -80,7 +80,11 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Internal server error" });
 });
 
-// ── Start ──
-app.listen(PORT, () => {
-  console.log(`🚀 TransitOps API running on http://localhost:${PORT}`);
-});
+export default app;
+
+// ── Start (skipped in serverless environments like Vercel) ──
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`🚀 TransitOps API running on http://localhost:${PORT}`);
+  });
+}
